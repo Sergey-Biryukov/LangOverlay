@@ -38,26 +38,73 @@ static const wchar_t *CFG_KEY = L"Software\\LangOverlay";
 static const wchar_t *RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 /* ---------- autostart ---------- */
+// The app copies itself to %LOCALAPPDATA%\LangOverlay and registers that copy,
+// so autostart keeps working even if the original file is moved or deleted.
+static const wchar_t *APPROVED_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+
+static void InstallPath(wchar_t *out, DWORD cch) {
+    wchar_t base[MAX_PATH] = L"";
+    GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+    swprintf(out, cch, L"%ls\\LangOverlay\\LangOverlay.exe", base);
+}
+static BOOL ReadRunValue(wchar_t *out, DWORD cb) {
+    return RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, APP_NAME, RRF_RT_REG_SZ, NULL, out, &cb) == ERROR_SUCCESS;
+}
+static BOOL DisabledInTaskManager(void) {
+    BYTE v[12]; DWORD cb = sizeof v;
+    if (RegGetValueW(HKEY_CURRENT_USER, APPROVED_KEY, APP_NAME, RRF_RT_REG_BINARY, NULL, v, &cb) != ERROR_SUCCESS) return FALSE;
+    return (v[0] & 1) != 0;   // 03/07 = disabled, 02/06 = enabled
+}
 static BOOL AutostartEnabled(void) {
-    HKEY k; BOOL on = FALSE;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_READ, &k) == ERROR_SUCCESS) {
-        on = RegQueryValueExW(k, APP_NAME, NULL, NULL, NULL, NULL) == ERROR_SUCCESS;
-        RegCloseKey(k);
-    }
-    return on;
+    wchar_t val[MAX_PATH + 4];
+    return ReadRunValue(val, sizeof val) && !DisabledInTaskManager();
 }
 static void SetAutostart(BOOL on) {
     HKEY k;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_SET_VALUE, &k) != ERROR_SUCCESS) return;
     if (on) {
-        wchar_t path[MAX_PATH], val[MAX_PATH + 4];
-        GetModuleFileNameW(NULL, path, MAX_PATH);
-        swprintf(val, MAX_PATH + 4, L"\"%ls\"", path);
-        RegSetValueExW(k, APP_NAME, 0, REG_SZ, (BYTE *)val, (DWORD)((wcslen(val) + 1) * sizeof(wchar_t)));
+        wchar_t self[MAX_PATH], inst[MAX_PATH], dir[MAX_PATH], val[MAX_PATH + 4];
+        GetModuleFileNameW(NULL, self, MAX_PATH);
+        InstallPath(inst, MAX_PATH);
+        wcscpy(dir, inst);
+        *wcsrchr(dir, L'\\') = 0;
+        CreateDirectoryW(dir, NULL);
+        const wchar_t *target = self;
+        if (!lstrcmpiW(self, inst) || CopyFileW(self, inst, FALSE)) {
+            target = inst;
+            wchar_t ads[MAX_PATH + 32];
+            swprintf(ads, MAX_PATH + 32, L"%ls:Zone.Identifier", inst);
+            DeleteFileW(ads);   // remove "downloaded from the internet" mark so Windows doesn't block it at logon
+        }
+        swprintf(val, MAX_PATH + 4, L"\"%ls\"", target);
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_SET_VALUE, &k) == ERROR_SUCCESS) {
+            RegSetValueExW(k, APP_NAME, 0, REG_SZ, (BYTE *)val, (DWORD)((wcslen(val) + 1) * sizeof(wchar_t)));
+            RegCloseKey(k);
+        }
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, APPROVED_KEY, 0, NULL, 0, KEY_SET_VALUE, NULL, &k, NULL) == ERROR_SUCCESS) {
+            BYTE en[12] = { 2 };   // mark as enabled in Task Manager > Startup apps
+            RegSetValueExW(k, APP_NAME, 0, REG_BINARY, en, sizeof en);
+            RegCloseKey(k);
+        }
     } else {
-        RegDeleteValueW(k, APP_NAME);
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, 0, KEY_SET_VALUE, &k) == ERROR_SUCCESS) {
+            RegDeleteValueW(k, APP_NAME);
+            RegCloseKey(k);
+        }
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, APPROVED_KEY, 0, KEY_SET_VALUE, &k) == ERROR_SUCCESS) {
+            RegDeleteValueW(k, APP_NAME);
+            RegCloseKey(k);
+        }
     }
-    RegCloseKey(k);
+}
+// On launch: if autostart is on but points somewhere else (older version, Downloads, temp folder),
+// refresh the installed copy and the registry entry.
+static void RepairAutostart(void) {
+    wchar_t val[MAX_PATH + 4], self[MAX_PATH], inst[MAX_PATH], q[MAX_PATH + 4];
+    if (!ReadRunValue(val, sizeof val) || DisabledInTaskManager()) return;
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    InstallPath(inst, MAX_PATH);
+    swprintf(q, MAX_PATH + 4, L"\"%ls\"", inst);
+    if (lstrcmpiW(val, q) || lstrcmpiW(self, inst)) SetAutostart(TRUE);
 }
 
 /* ---------- interface language ---------- */
@@ -330,6 +377,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show) {
 
     g_msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     LoadSettings();
+    RepairAutostart();
     AddTrayIcon();
     SetTimer(g_main, TIMER_POLL, 120, NULL);
 
