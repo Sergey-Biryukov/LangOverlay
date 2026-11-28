@@ -9,7 +9,7 @@ A tiny Windows tray app that shows a large, semi-transparent indicator of the cu
 - No installation, no keyboard hooks — it only watches the active layout
 
 ## Download
-Get `LangOverlay.exe` from the [Releases](../../releases) page and run it.
+Download [`download/LangOverlay.zip`](download/LangOverlay.zip), unpack it and run `LangOverlay.exe`.
 
 ## Build
 Linux (mingw-w64): `./build.sh` — builds `LangOverlay.exe` and the Ukrainian-only `LangOverlayUA.exe` (`-DUA_ONLY`)
