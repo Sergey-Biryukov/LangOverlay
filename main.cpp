@@ -86,6 +86,9 @@ static void LoadSettings(void) {
         g_uiLang = (int)u;
     else
         g_uiLang = DefaultUiLang();
+#ifdef UA_ONLY
+    g_uiLang = 1;   // Ukrainian-only build
+#endif
 }
 static void SaveSettings(void) {
     HKEY k;
@@ -132,11 +135,15 @@ static void AddTrayIcon(void) {
 static void ShowTrayMenu(void) {
     POINT pt; GetCursorPos(&pt);
     HMENU m = CreatePopupMenu();
+#ifndef UA_ONLY
     HMENU langs = CreatePopupMenu();
     for (int i = 0; i < 3; i++)
         AppendMenuW(langs, MF_STRING | (i == g_uiLang ? MF_CHECKED : 0), ID_UILANG_BASE + i, UILANG_NAMES[i]);
+#endif
     AppendMenuW(m, MF_STRING | (AutostartEnabled() ? MF_CHECKED : 0), ID_AUTOSTART, T(S_AUTOSTART));
+#ifndef UA_ONLY
     AppendMenuW(m, MF_POPUP, (UINT_PTR)langs, T(S_UILANG));
+#endif
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, ID_EXIT, T(S_EXIT));
     SetForegroundWindow(g_main);

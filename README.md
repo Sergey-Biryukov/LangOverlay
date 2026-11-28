@@ -12,4 +12,4 @@ A tiny Windows tray app that shows a large, semi-transparent indicator of the cu
 Get `LangOverlay.exe` from the [Releases](../../releases) page and run it.
 
 ## Build
-Linux (mingw-w64): `./build.sh`
+Linux (mingw-w64): `./build.sh` — builds `LangOverlay.exe` and the Ukrainian-only `LangOverlayUA.exe` (`-DUA_ONLY`)
